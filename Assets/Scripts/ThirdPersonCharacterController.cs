@@ -26,6 +26,11 @@ public class ThirdPersonCharacterController : MonoBehaviour
     [SerializeField] private LayerMask groundMask = ~0;
     [SerializeField] private bool alignToGroundOnStart = true;
 
+    [Header("动画")]
+    [SerializeField] private Animator characterAnimator;
+    [SerializeField] private string movementSpeedParameter = "Speed";
+    [SerializeField] private float animationDampTime = 0.1f;
+
     private CharacterController characterController;
     private InputAction movementAction;
     private InputAction jumpAction;
@@ -45,6 +50,20 @@ public class ThirdPersonCharacterController : MonoBehaviour
     private void Awake()
     {
         characterController = GetComponent<CharacterController>();
+
+        if (characterAnimator == null || !characterAnimator.enabled)
+        {
+            characterAnimator = null;
+            Animator[] childAnimators = GetComponentsInChildren<Animator>(true);
+            for (int animatorIndex = 0; animatorIndex < childAnimators.Length; animatorIndex++)
+            {
+                if (childAnimators[animatorIndex].enabled && childAnimators[animatorIndex].gameObject != gameObject)
+                {
+                    characterAnimator = childAnimators[animatorIndex];
+                    break;
+                }
+            }
+        }
 
         if (cameraTransform == null && Camera.main != null)
         {
@@ -113,6 +132,18 @@ public class ThirdPersonCharacterController : MonoBehaviour
         characterController.Move(frameVelocity * Time.deltaTime);
 
         RotateTowardMovement(worldMovementDirection);
+        UpdateMovementAnimation(horizontalVelocity);
+    }
+
+    private void UpdateMovementAnimation(Vector3 horizontalVelocity)
+    {
+        if (characterAnimator == null || string.IsNullOrEmpty(movementSpeedParameter))
+        {
+            return;
+        }
+
+        float horizontalSpeed = new Vector3(horizontalVelocity.x, 0f, horizontalVelocity.z).magnitude;
+        characterAnimator.SetFloat(movementSpeedParameter, horizontalSpeed, animationDampTime, Time.deltaTime);
     }
 
     private Vector3 CalculateWorldMovementDirection(Vector2 movementInput)
@@ -155,14 +186,35 @@ public class ThirdPersonCharacterController : MonoBehaviour
     private void AlignToGround()
     {
         Vector3 rayOrigin = new Vector3(transform.position.x, transform.position.y + 1000f, transform.position.z);
-        if (!Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit groundHit, 2000f, groundMask, QueryTriggerInteraction.Ignore))
+        RaycastHit[] groundHits = Physics.RaycastAll(rayOrigin, Vector3.down, 2000f, groundMask, QueryTriggerInteraction.Ignore);
+        float nearestGroundDistance = float.PositiveInfinity;
+        bool foundGround = false;
+        Vector3 groundPoint = Vector3.zero;
+
+        for (int hitIndex = 0; hitIndex < groundHits.Length; hitIndex++)
+        {
+            Transform hitTransform = groundHits[hitIndex].transform;
+            if (hitTransform == transform || hitTransform.IsChildOf(transform))
+            {
+                continue;
+            }
+
+            if (groundHits[hitIndex].distance < nearestGroundDistance)
+            {
+                nearestGroundDistance = groundHits[hitIndex].distance;
+                groundPoint = groundHits[hitIndex].point;
+                foundGround = true;
+            }
+        }
+
+        if (!foundGround)
         {
             return;
         }
 
         float bottomOffset = characterController.center.y - characterController.height * 0.5f;
         Vector3 groundedPosition = transform.position;
-        groundedPosition.y = groundHit.point.y - bottomOffset + 0.05f;
+        groundedPosition.y = groundPoint.y - bottomOffset + 0.05f;
         transform.position = groundedPosition;
     }
 
